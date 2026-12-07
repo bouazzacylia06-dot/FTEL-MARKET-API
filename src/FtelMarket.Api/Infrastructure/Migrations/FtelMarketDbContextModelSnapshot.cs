@@ -116,6 +116,10 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("description");
 
+                    b.Property<Guid?>("ExternalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("external_id");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -126,6 +130,11 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("price");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("reference");
 
                     b.Property<int>("SellerId")
                         .HasColumnType("integer")
@@ -140,6 +149,10 @@ namespace FtelMarket.Api.Infrastructure.Migrations
 
                     b.HasIndex("CategoryId")
                         .HasDatabaseName("ix_products_category_id");
+
+                    b.HasIndex("ExternalId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_products_external_id");
 
                     b.HasIndex("SellerId")
                         .HasDatabaseName("ix_products_seller_id");

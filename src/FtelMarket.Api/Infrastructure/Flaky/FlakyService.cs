@@ -37,6 +37,11 @@ public class FlakyService(HttpClient client, ILogger<FlakyService> logger)
     public Task<IReadOnlyList<FlakyCustomer>> GetAllCustomersAsync(CancellationToken cancellationToken) =>
         GetAllPagesAsync<FlakyCustomer>("api/customers", cancellationToken);
 
+    /// <summary>Récupère la totalité des produits, toutes pages confondues.</summary>
+    /// <exception cref="FlakyApiException">Une des pages n'a pas pu être lue.</exception>
+    public Task<IReadOnlyList<FlakyProduct>> GetAllProductsAsync(CancellationToken cancellationToken) =>
+        GetAllPagesAsync<FlakyProduct>("api/products", cancellationToken);
+
     /// <summary>
     /// Parcourt toutes les pages d'une ressource. Tout ou rien : si une seule page
     /// échoue, une exception est levée et aucune donnée partielle n'est renvoyée.

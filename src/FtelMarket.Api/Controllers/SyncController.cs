@@ -18,17 +18,31 @@ public class SyncController(ILogger<SyncController> logger) : ControllerBase
     [HttpPost("customers")]
     [ProducesResponseType<SyncReport>(StatusCodes.Status200OK)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status502BadGateway)]
-    public async Task<ActionResult<SyncReport>> SynchronizeCustomers(
-        [FromServices] CustomerSynchronizer synchronizer, CancellationToken cancellationToken)
+    public Task<ActionResult<SyncReport>> SynchronizeCustomers(
+        [FromServices] CustomerSynchronizer synchronizer, CancellationToken cancellationToken) =>
+        RunAsync("customers", () => synchronizer.SynchronizeAsync(cancellationToken));
+
+    /// <summary>Synchronise les produits importés depuis flaky-api.</summary>
+    /// <response code="200">Synchronisation appliquée ; le bilan détaille les changements.</response>
+    /// <response code="502">flaky-api a échoué : rien n'a été modifié en base.</response>
+    [HttpPost("products")]
+    [ProducesResponseType<SyncReport>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status502BadGateway)]
+    public Task<ActionResult<SyncReport>> SynchronizeProducts(
+        [FromServices] ProductSynchronizer synchronizer, CancellationToken cancellationToken) =>
+        RunAsync("products", () => synchronizer.SynchronizeAsync(cancellationToken));
+
+    /// <summary>Exécute une synchronisation et traduit un échec de flaky-api en 502.</summary>
+    private async Task<ActionResult<SyncReport>> RunAsync(string resource, Func<Task<SyncReport>> synchronize)
     {
         try
         {
-            return await synchronizer.SynchronizeAsync(cancellationToken);
+            return await synchronize();
         }
         catch (FlakyApiException exception)
         {
             // Error et non Warning : la synchronisation n'a pas eu lieu, il faut le voir.
-            logger.LogError(exception, "Synchronisation des {Resource} annulée : flaky-api a échoué", "customers");
+            logger.LogError(exception, "Synchronisation des {Resource} annulée : flaky-api a échoué", resource);
 
             // 502 Bad Gateway : c'est le service en amont qui est en faute, pas la requête du client.
             return StatusCode(
