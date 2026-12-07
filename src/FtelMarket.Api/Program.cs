@@ -4,10 +4,41 @@ using FtelMarket.Api.Synchronization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
+using Serilog;
+using Serilog.Formatting.Compact;
 
 const string FrontCorsPolicy = "Front";
+const string LogTemplate = "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}";
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Journalisation Serilog. Les sorties sont décrites ici, dans le code ; les niveaux
+// viennent de la section "Serilog" de la configuration (appsettings, variables
+// d'environnement), donc modifiables en production sans recompiler.
+builder.Services.AddSerilog(logger =>
+{
+    // Dossier des logs : "logs/" à la racine du projet, sauf si "Logs:Directory" est défini.
+    var logDirectory = builder.Configuration["Logs:Directory"]
+        ?? Path.Combine(builder.Environment.ContentRootPath, "logs");
+
+    logger
+        .ReadFrom.Configuration(builder.Configuration)
+        .Enrich.FromLogContext()
+        .WriteTo.Console(outputTemplate: LogTemplate)
+        // Lisible par un humain : un fichier par jour, 31 jours conservés.
+        .WriteTo.File(
+            Path.Combine(logDirectory, "ftelmarket-.log"),
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 31,
+            outputTemplate: LogTemplate)
+        // Log structuré (JSON) : chaque propriété ({ExternalId}, {StatusCode}…) est
+        // un champ filtrable, exploitable par un outil (Seq, Elastic, Sentry…).
+        .WriteTo.File(
+            new CompactJsonFormatter(),
+            Path.Combine(logDirectory, "ftelmarket-.json"),
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 31);
+});
 
 // Add services to the container.
 
@@ -67,6 +98,8 @@ var app = builder.Build();
 // Configure the HTTP request pipeline.
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+// Une ligne de log par requête HTTP : méthode, chemin, code de réponse et durée.
+app.UseSerilogRequestLogging();
 
 if (app.Environment.IsDevelopment())
 {

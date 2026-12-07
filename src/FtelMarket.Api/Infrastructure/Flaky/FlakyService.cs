@@ -12,7 +12,7 @@ namespace FtelMarket.Api.Infrastructure.Flaky;
 /// <c>IHttpClientFactory</c>, déjà configuré avec l'adresse de base
 /// (voir <c>AddHttpClient&lt;FlakyService&gt;</c> dans Program.cs).
 /// </remarks>
-public class FlakyService(HttpClient client)
+public class FlakyService(HttpClient client, ILogger<FlakyService> logger)
 {
     /// <summary>Taille de page maximale acceptée par flaky-api : moins d'appels, donc moins d'échecs possibles.</summary>
     public const int MaxPageSize = 500;
@@ -47,6 +47,10 @@ public class FlakyService(HttpClient client)
             var result = await GetPageAsync<T>($"{path}?page={page}&pageSize={MaxPageSize}", cancellationToken);
             items.AddRange(result.Items);
 
+            logger.LogDebug(
+                "flaky-api {Path} : page {Page} lue ({Count} éléments, {Loaded}/{Total})",
+                path, page, result.Items.Count, items.Count, result.Total);
+
             // On s'appuie sur la taille de page renvoyée (et non demandée) ; la page
             // vide protège d'une boucle infinie si « total » était incohérent.
             if (result.Items.Count == 0 || page * result.PageSize >= result.Total)
@@ -67,6 +71,10 @@ public class FlakyService(HttpClient client)
             if (!response.IsSuccessStatusCode)
             {
                 var body = await response.Content.ReadAsStringAsync(cancellationToken);
+                logger.LogWarning(
+                    "flaky-api a répondu {StatusCode} sur {RequestUri} : {ResponseBody}",
+                    (int)response.StatusCode, requestUri, body);
+
                 throw new FlakyApiException(
                     $"flaky-api a répondu {(int)response.StatusCode} sur « {requestUri} » : {body}",
                     response.StatusCode);
@@ -77,11 +85,13 @@ public class FlakyService(HttpClient client)
         }
         catch (HttpRequestException exception)
         {
+            logger.LogWarning(exception, "flaky-api injoignable sur {RequestUri}", requestUri);
             throw new FlakyApiException(
                 $"flaky-api est injoignable sur « {requestUri} » : {exception.Message}", exception.StatusCode, exception);
         }
         catch (JsonException exception)
         {
+            logger.LogWarning(exception, "flaky-api a renvoyé un JSON illisible sur {RequestUri}", requestUri);
             throw new FlakyApiException(
                 $"flaky-api a renvoyé un JSON illisible sur « {requestUri} » : {exception.Message}", null, exception);
         }

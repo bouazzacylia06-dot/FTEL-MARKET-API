@@ -31,6 +31,9 @@ public sealed class FtelMarketApiFactory : WebApplicationFactory<Program>, IAsyn
         // (dont la tentative de connexion à une base pas encore créée) ne
         // feraient que bruiter la sortie des tests.
         builder.ConfigureLogging(logging => logging.ClearProviders());
+        // Les fichiers de logs Serilog des tests vont dans le dossier temporaire,
+        // pas dans le dossier logs/ du projet.
+        builder.UseSetting("Logs:Directory", Path.Combine(Path.GetTempPath(), "ftelmarket-tests-logs"));
         // Aucun appel réseau vers flaky-api pendant les tests.
         builder.ConfigureTestServices(services => services
             .AddHttpClient<FlakyService>()

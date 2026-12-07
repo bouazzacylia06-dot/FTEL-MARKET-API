@@ -10,7 +10,7 @@ namespace FtelMarket.Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/sync")]
-public class SyncController : ControllerBase
+public class SyncController(ILogger<SyncController> logger) : ControllerBase
 {
     /// <summary>Synchronise les clients depuis flaky-api.</summary>
     /// <response code="200">Synchronisation appliquée ; le bilan détaille les changements.</response>
@@ -27,6 +27,9 @@ public class SyncController : ControllerBase
         }
         catch (FlakyApiException exception)
         {
+            // Error et non Warning : la synchronisation n'a pas eu lieu, il faut le voir.
+            logger.LogError(exception, "Synchronisation des {Resource} annulée : flaky-api a échoué", "customers");
+
             // 502 Bad Gateway : c'est le service en amont qui est en faute, pas la requête du client.
             return StatusCode(
                 StatusCodes.Status502BadGateway,
