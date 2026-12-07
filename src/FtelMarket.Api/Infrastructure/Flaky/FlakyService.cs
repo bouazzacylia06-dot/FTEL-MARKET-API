@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using FtelMarket.Api.Infrastructure.Flaky.Contracts;
+using Polly;
 
 namespace FtelMarket.Api.Infrastructure.Flaky;
 
@@ -11,6 +12,8 @@ namespace FtelMarket.Api.Infrastructure.Flaky;
 /// Client HTTP « typé » : le <see cref="HttpClient"/> reçu est fourni par
 /// <c>IHttpClientFactory</c>, déjà configuré avec l'adresse de base
 /// (voir <c>AddHttpClient&lt;FlakyService&gt;</c> dans Program.cs).
+/// Les nouvelles tentatives sont faites en amont par la couche de résilience :
+/// une erreur qui arrive jusqu'ici est donc une erreur définitive.
 /// </remarks>
 public class FlakyService(HttpClient client, ILogger<FlakyService> logger)
 {
@@ -88,6 +91,13 @@ public class FlakyService(HttpClient client, ILogger<FlakyService> logger)
             logger.LogWarning(exception, "flaky-api injoignable sur {RequestUri}", requestUri);
             throw new FlakyApiException(
                 $"flaky-api est injoignable sur « {requestUri} » : {exception.Message}", exception.StatusCode, exception);
+        }
+        catch (ExecutionRejectedException exception)
+        {
+            // Levée par la couche de résilience : disjoncteur ouvert ou délai dépassé.
+            logger.LogWarning(exception, "Appel à flaky-api refusé par la résilience sur {RequestUri}", requestUri);
+            throw new FlakyApiException(
+                $"Appel à flaky-api abandonné sur « {requestUri} » ({exception.GetType().Name}) : {exception.Message}", null, exception);
         }
         catch (JsonException exception)
         {

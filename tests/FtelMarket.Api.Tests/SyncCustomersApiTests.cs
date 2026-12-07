@@ -106,6 +106,27 @@ public class SyncCustomersApiTests(FtelMarketApiFactory factory)
         Assert.Equal("jean.dupont@example.com", customer.Email);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    public async Task Sync_retries_transient_failures_then_succeeds(HttpStatusCode failure)
+    {
+        var id = Guid.NewGuid();
+        var calls = 0;
+        // Les deux premiers appels échouent comme flaky-api, le troisième répond.
+        factory.FlakyHandler.Respond(_ => ++calls <= 2
+            ? FakeFlakyHandler.Failure(failure)
+            : FakeFlakyHandler.Json(new { page = 1, pageSize = 500, total = 1, items = new[] { Customer(id) } }));
+
+        var report = await SynchronizeAsync();
+
+        Assert.Equal(3, factory.FlakyHandler.Requests.Count);
+        Assert.Equal(1, report.Received);
+        Assert.Equal([id], (await LocalCustomersAsync()).Select(customer => customer.ExternalId));
+    }
+
     [Fact]
     public async Task Sync_failing_on_a_page_returns_502_and_changes_nothing()
     {
@@ -121,6 +142,8 @@ public class SyncCustomersApiTests(FtelMarketApiFactory factory)
         var response = await _client.PostAsync(Route, null);
 
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        // Page 1, puis page 2 : 1 appel initial + 5 nouvelles tentatives.
+        Assert.Equal(1 + 6, factory.FlakyHandler.Requests.Count);
         var error = await response.Content.ReadFromJsonAsync<ErrorResponse>();
         Assert.Contains("aucune donnée modifiée", error!.Message);
         Assert.Equal([id], (await LocalCustomersAsync()).Select(customer => customer.ExternalId));

@@ -34,6 +34,8 @@ public sealed class FtelMarketApiFactory : WebApplicationFactory<Program>, IAsyn
         // Les fichiers de logs Serilog des tests vont dans le dossier temporaire,
         // pas dans le dossier logs/ du projet.
         builder.UseSetting("Logs:Directory", Path.Combine(Path.GetTempPath(), "ftelmarket-tests-logs"));
+        // Nouvelles tentatives immédiates : la stratégie est testée, pas les délais.
+        builder.UseSetting("FlakySettings:Resilience:Retry:Delay", "00:00:00");
         // Aucun appel réseau vers flaky-api pendant les tests.
         builder.ConfigureTestServices(services => services
             .AddHttpClient<FlakyService>()

@@ -2,7 +2,9 @@ using FtelMarket.Api.Infrastructure;
 using FtelMarket.Api.Infrastructure.Flaky;
 using FtelMarket.Api.Synchronization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
+using Polly;
 using Scalar.AspNetCore;
 using Serilog;
 using Serilog.Formatting.Compact;
@@ -84,11 +86,51 @@ builder.Services
 
 // Client HTTP typé : le HttpClient n'est injecté que dans FlakyService.
 // IHttpClientFactory réutilise les connexions (pas d'épuisement des sockets).
-builder.Services.AddHttpClient<FlakyService>((serviceProvider, client) =>
+var flakyResilience = builder.Services.AddHttpClient<FlakyService>((serviceProvider, client) =>
 {
     var settings = serviceProvider.GetRequiredService<IOptions<FlakySettings>>().Value;
     client.BaseAddress = new Uri(settings.BaseAddress);
+})
+// Résilience (Polly v8) : flaky-api échoue au hasard (~37 % des appels mesurés),
+// on retente donc automatiquement avant d'abandonner. Ordre d'application :
+// délai global > nouvelles tentatives > disjoncteur > délai par tentative.
+.AddStandardResilienceHandler(options =>
+{
+    // 5 nouvelles tentatives après l'appel initial, sur 5xx, 408, 429, erreur réseau
+    // ou délai dépassé. Avec ~37 % d'échecs, la probabilité d'échouer 6 fois de
+    // suite tombe à 0,37^6 ≈ 0,26 %.
+    options.Retry.MaxRetryAttempts = 5;
+    // Backoff exponentiel (≈ 0,5 s, 1 s, 2 s, 4 s, 8 s) : on laisse au service le
+    // temps de se rétablir au lieu de le bombarder.
+    options.Retry.BackoffType = DelayBackoffType.Exponential;
+    options.Retry.Delay = TimeSpan.FromMilliseconds(500);
+    // Jitter : délais légèrement aléatoires, pour que plusieurs instances ne
+    // retentent pas toutes au même instant.
+    options.Retry.UseJitter = true;
+    // On ne retente jamais POST/PUT/PATCH/DELETE : rejouer une écriture
+    // pourrait l'appliquer deux fois. Ici seuls des GET sont faits.
+    options.Retry.DisableForUnsafeHttpMethods();
+
+    options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(10);
+    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(60);
+
+    // Disjoncteur : si flaky-api est réellement tombée (≥ 80 % d'échecs sur au
+    // moins 20 appels en 30 s), on cesse de l'appeler pendant 15 s. Seuil élevé
+    // volontairement : ses ~37 % d'échecs habituels ne doivent pas l'ouvrir.
+    options.CircuitBreaker.FailureRatio = 0.8;
+    options.CircuitBreaker.MinimumThroughput = 20;
+    options.CircuitBreaker.SamplingDuration = TimeSpan.FromSeconds(30);
+    options.CircuitBreaker.BreakDuration = TimeSpan.FromSeconds(15);
 });
+
+// Les valeurs ci-dessus sont des défauts : si elle existe, la section
+// "FlakySettings:Resilience" de la configuration les ajuste (ex. en production,
+// sans redéploiement). Configure() refuse une section absente, d'où le test.
+var flakyResilienceSection = builder.Configuration.GetSection("FlakySettings:Resilience");
+if (flakyResilienceSection.Exists())
+{
+    flakyResilience.Configure(flakyResilienceSection);
+}
 
 // Scoped, comme le DbContext qu'il utilise : une instance par requête HTTP.
 builder.Services.AddScoped<CustomerSynchronizer>();
