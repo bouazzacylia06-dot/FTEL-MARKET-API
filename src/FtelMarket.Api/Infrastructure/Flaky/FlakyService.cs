@@ -1,3 +1,7 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using FtelMarket.Api.Infrastructure.Flaky.Contracts;
+
 namespace FtelMarket.Api.Infrastructure.Flaky;
 
 /// <summary>
@@ -10,6 +14,9 @@ namespace FtelMarket.Api.Infrastructure.Flaky;
 /// </remarks>
 public class FlakyService(HttpClient client)
 {
+    /// <summary>Taille de page maximale acceptée par flaky-api : moins d'appels, donc moins d'échecs possibles.</summary>
+    public const int MaxPageSize = 500;
+
     /// <summary>
     /// Interroge la sonde de vie de l'API tierce (<c>GET /health</c>).
     /// </summary>
@@ -20,5 +27,63 @@ public class FlakyService(HttpClient client)
         using var response = await client.GetAsync("health", cancellationToken);
 
         return response.IsSuccessStatusCode;
+    }
+
+    /// <summary>Récupère la totalité des clients, toutes pages confondues.</summary>
+    /// <exception cref="FlakyApiException">Une des pages n'a pas pu être lue.</exception>
+    public Task<IReadOnlyList<FlakyCustomer>> GetAllCustomersAsync(CancellationToken cancellationToken) =>
+        GetAllPagesAsync<FlakyCustomer>("api/customers", cancellationToken);
+
+    /// <summary>
+    /// Parcourt toutes les pages d'une ressource. Tout ou rien : si une seule page
+    /// échoue, une exception est levée et aucune donnée partielle n'est renvoyée.
+    /// </summary>
+    private async Task<IReadOnlyList<T>> GetAllPagesAsync<T>(string path, CancellationToken cancellationToken)
+    {
+        var items = new List<T>();
+
+        for (var page = 1; ; page++)
+        {
+            var result = await GetPageAsync<T>($"{path}?page={page}&pageSize={MaxPageSize}", cancellationToken);
+            items.AddRange(result.Items);
+
+            // On s'appuie sur la taille de page renvoyée (et non demandée) ; la page
+            // vide protège d'une boucle infinie si « total » était incohérent.
+            if (result.Items.Count == 0 || page * result.PageSize >= result.Total)
+            {
+                return items;
+            }
+        }
+    }
+
+    private async Task<FlakyPage<T>> GetPageAsync<T>(string requestUri, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // ResponseHeadersRead : le corps est désérialisé au fil du flux réseau,
+            // sans être d'abord copié en entier dans une chaîne en mémoire.
+            using var response = await client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadAsStringAsync(cancellationToken);
+                throw new FlakyApiException(
+                    $"flaky-api a répondu {(int)response.StatusCode} sur « {requestUri} » : {body}",
+                    response.StatusCode);
+            }
+
+            return await response.Content.ReadFromJsonAsync<FlakyPage<T>>(cancellationToken)
+                ?? throw new FlakyApiException($"flaky-api a renvoyé un corps vide sur « {requestUri} ».");
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new FlakyApiException(
+                $"flaky-api est injoignable sur « {requestUri} » : {exception.Message}", exception.StatusCode, exception);
+        }
+        catch (JsonException exception)
+        {
+            throw new FlakyApiException(
+                $"flaky-api a renvoyé un JSON illisible sur « {requestUri} » : {exception.Message}", null, exception);
+        }
     }
 }

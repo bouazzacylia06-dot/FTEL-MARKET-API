@@ -1,5 +1,6 @@
 using FtelMarket.Api.Infrastructure;
 using FtelMarket.Api.Infrastructure.Flaky;
+using FtelMarket.Api.Synchronization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
@@ -57,6 +58,9 @@ builder.Services.AddHttpClient<FlakyService>((serviceProvider, client) =>
     var settings = serviceProvider.GetRequiredService<IOptions<FlakySettings>>().Value;
     client.BaseAddress = new Uri(settings.BaseAddress);
 });
+
+// Scoped, comme le DbContext qu'il utilise : une instance par requête HTTP.
+builder.Services.AddScoped<CustomerSynchronizer>();
 
 var app = builder.Build();
 
