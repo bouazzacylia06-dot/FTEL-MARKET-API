@@ -1,5 +1,7 @@
 using FtelMarket.Api.Infrastructure;
+using FtelMarket.Api.Infrastructure.Flaky;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
 
 const string FrontCorsPolicy = "Front";
@@ -36,6 +38,25 @@ builder.Services.AddCors(options => options.AddPolicy(FrontCorsPolicy, policy =>
     .WithOrigins(allowedOrigins)
     .AllowAnyHeader()
     .AllowAnyMethod()));
+
+// API tierce « flaky-api » : paramétrage validé au démarrage de l'application.
+builder.Services
+    // Permet le build du pattern Options
+    .AddOptions<FlakySettings>()
+    // Va chercher la section "FlakySettings" dans appsettings.json (ou celui de l'environnement associé à ASPNETCORE_ENVIRONMENT)
+    .BindConfiguration(nameof(FlakySettings))
+    // Permet de valider le modèle avec les annotations telles que [Required]
+    .ValidateDataAnnotations()
+    // Valide au lancement de l'application
+    .ValidateOnStart();
+
+// Client HTTP typé : le HttpClient n'est injecté que dans FlakyService.
+// IHttpClientFactory réutilise les connexions (pas d'épuisement des sockets).
+builder.Services.AddHttpClient<FlakyService>((serviceProvider, client) =>
+{
+    var settings = serviceProvider.GetRequiredService<IOptions<FlakySettings>>().Value;
+    client.BaseAddress = new Uri(settings.BaseAddress);
+});
 
 var app = builder.Build();
 
