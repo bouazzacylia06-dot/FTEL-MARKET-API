@@ -135,6 +135,7 @@ if (flakyResilienceSection.Exists())
 // Scoped, comme le DbContext qu'il utilise : une instance par requête HTTP.
 builder.Services.AddScoped<CustomerSynchronizer>();
 builder.Services.AddScoped<ProductSynchronizer>();
+builder.Services.AddScoped<OrderSynchronizer>();
 
 var app = builder.Build();
 

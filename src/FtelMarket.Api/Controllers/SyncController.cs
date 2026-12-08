@@ -32,6 +32,16 @@ public class SyncController(ILogger<SyncController> logger) : ControllerBase
         [FromServices] ProductSynchronizer synchronizer, CancellationToken cancellationToken) =>
         RunAsync("products", () => synchronizer.SynchronizeAsync(cancellationToken));
 
+    /// <summary>Synchronise les commandes depuis flaky-api (après les clients et les produits).</summary>
+    /// <response code="200">Synchronisation appliquée ; le bilan détaille les changements.</response>
+    /// <response code="502">flaky-api a échoué : rien n'a été modifié en base.</response>
+    [HttpPost("orders")]
+    [ProducesResponseType<SyncReport>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status502BadGateway)]
+    public Task<ActionResult<SyncReport>> SynchronizeOrders(
+        [FromServices] OrderSynchronizer synchronizer, CancellationToken cancellationToken) =>
+        RunAsync("orders", () => synchronizer.SynchronizeAsync(cancellationToken));
+
     /// <summary>Exécute une synchronisation et traduit un échec de flaky-api en 502.</summary>
     private async Task<ActionResult<SyncReport>> RunAsync(string resource, Func<Task<SyncReport>> synchronize)
     {
