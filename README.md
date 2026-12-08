@@ -59,9 +59,16 @@ docker compose up -d   # les tests utilisent une base dédiée, ftelmarket_tests
 dotnet test
 ```
 
-58 tests d'intégration (API réelle en mémoire + PostgreSQL). flaky-api y est
-remplacée par un faux serveur (`FakeFlakyHandler`) : pannes, pagination et
-données invalides sont ainsi testées de façon déterministe.
+89 tests : tests d'intégration (API réelle en mémoire + PostgreSQL) et tests
+unitaires de `FlakyService`. flaky-api y est remplacée par un faux serveur
+(`FakeFlakyHandler`) : pannes HTTP, coupures réseau, lenteurs, JSON illisible,
+pagination, données invalides et synchronisations simultanées sont ainsi testés
+de façon déterministe. Couverture mesurée (coverlet) : 100 % des lignes des
+synchronisations, des contrôleurs et du client flaky-api.
+
+```bash
+dotnet test --collect:"XPlat Code Coverage"   # rapport coverage.cobertura.xml
+```
 
 ## Routes
 
@@ -73,9 +80,9 @@ données invalides sont ainsi testées de façon déterministe.
 | `POST`   | `/api/products`       | 201 + produit + `Location`| 400 ProblemDetails (saisie) · 400 `{ message }` (catégorie) |
 | `PUT`    | `/api/products/{id}`  | 200 + produit             | 400 (idem POST) · 404 `{ message }`                         |
 | `DELETE` | `/api/products/{id}`  | 204                       | 404 `{ message }`                                           |
-| `POST`   | `/api/sync/customers` | 200 + bilan               | 502 `{ message }` (flaky-api en échec, rien n'est modifié)  |
-| `POST`   | `/api/sync/products`  | 200 + bilan               | 502 `{ message }` (idem)                                    |
-| `POST`   | `/api/sync/orders`    | 200 + bilan               | 502 `{ message }` (idem)                                    |
+| `POST`   | `/api/sync/customers` | 200 + bilan               | 502 `{ message }` (flaky-api en échec, rien n'est modifié) · 409 (synchronisation déjà en cours) |
+| `POST`   | `/api/sync/products`  | 200 + bilan               | 502 · 409 (idem)                                            |
+| `POST`   | `/api/sync/orders`    | 200 + bilan               | 502 · 409 (idem)                                            |
 
 Deux formats d'erreur, comme l'attend le front (`src/lib/api/errors.ts`) :
 les erreurs **de saisie** sont des ProblemDetails (RFC 9457) produits par
@@ -104,6 +111,14 @@ src/FtelMarket.Api/
 comparer et écrire en base. Les uns ne connaissent pas les détails des autres :
 toutes les erreurs de flaky-api (HTTP, réseau, JSON) arrivent sous une seule
 forme, `FlakyApiException`, que le contrôleur traduit en 502.
+
+Une seule synchronisation s'exécute à la fois (`SynchronizationLock`) : une
+seconde demande reçoit 409 au lieu de s'exécuter en parallèle. Sans ce verrou,
+un test lançant deux synchronisations simultanées obtenait une erreur 500
+(violation d'index unique), et une synchronisation des clients pouvait
+supprimer en cascade des commandes en cours d'écriture. Le verrou est commun à
+toutes les ressources pour cette raison. Il est en mémoire : avec plusieurs
+instances de l'API, il faudrait un verrou partagé (`pg_advisory_lock`).
 
 Les **entités** (base) et les **modèles d'API** (contrat) sont volontairement
 séparés : la base peut évoluer (ajout de `SellerId`, index…) sans casser le
@@ -330,9 +345,9 @@ Pistes suivantes :
   `updatedSince`, on ne transférerait que les changements ;
 - **pages en parallèle** (quelques-unes à la fois, sans saturer l'API) pour
   réduire la durée des appels ;
-- **planification** dans un `BackgroundService` (ex. toutes les heures) avec un
-  verrou, au lieu d'un appel manuel ; aujourd'hui, deux synchronisations
-  lancées en même temps pourraient se gêner (violation d'index unique) ;
+- **planification** dans un `BackgroundService` (ex. toutes les heures, clients
+  puis produits puis commandes) au lieu d'un appel manuel, en réutilisant le
+  même `SynchronizationLock` ;
 - **pagination côté serveur** de `GET /api/products` : le catalogue renvoie
   désormais ~2 000 produits au front ;
 - protéger les routes `/api/sync/*` par une authentification (rôle admin).

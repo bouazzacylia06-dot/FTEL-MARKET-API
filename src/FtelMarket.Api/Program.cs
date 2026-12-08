@@ -136,6 +136,8 @@ if (flakyResilienceSection.Exists())
 builder.Services.AddScoped<CustomerSynchronizer>();
 builder.Services.AddScoped<ProductSynchronizer>();
 builder.Services.AddScoped<OrderSynchronizer>();
+// Singleton : le même verrou pour toutes les requêtes de l'instance.
+builder.Services.AddSingleton<SynchronizationLock>();
 
 var app = builder.Build();
 

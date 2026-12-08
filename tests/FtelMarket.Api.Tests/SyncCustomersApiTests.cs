@@ -148,4 +148,85 @@ public class SyncCustomersApiTests(FtelMarketApiFactory factory)
         Assert.Contains("aucune donnée modifiée", error!.Message);
         Assert.Equal([id], (await LocalCustomersAsync()).Select(customer => customer.ExternalId));
     }
+
+    [Fact]
+    public async Task Sync_retries_network_failures_then_succeeds()
+    {
+        var id = Guid.NewGuid();
+        var calls = 0;
+        factory.FlakyHandler.Respond(_ => ++calls <= 2
+            ? FakeFlakyHandler.NetworkFailure()
+            : FakeFlakyHandler.Json(new { page = 1, pageSize = 500, total = 1, items = new[] { Customer(id) } }));
+
+        await SynchronizeAsync();
+
+        Assert.Equal(3, factory.FlakyHandler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Sync_retries_429_too_many_requests()
+    {
+        var calls = 0;
+        factory.FlakyHandler.Respond(_ => ++calls == 1
+            ? FakeFlakyHandler.Failure(HttpStatusCode.TooManyRequests)
+            : FakeFlakyHandler.Json(new { page = 1, pageSize = 500, total = 1, items = new[] { Customer(Guid.NewGuid()) } }));
+
+        await SynchronizeAsync();
+
+        Assert.Equal(2, factory.FlakyHandler.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task Sync_does_not_retry_client_errors(HttpStatusCode error)
+    {
+        // Une 4xx (hors 408/429) ne s'arrangera pas en réessayant : un seul appel.
+        factory.FlakyHandler.Respond(_ => FakeFlakyHandler.Failure(error));
+
+        var response = await _client.PostAsync(Route, null);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Single(factory.FlakyHandler.Requests);
+    }
+
+    [Fact]
+    public async Task Sync_ignores_duplicate_ids_and_trims_values()
+    {
+        var id = Guid.NewGuid();
+        ServeCustomers(
+        [
+            new { id, firstName = "  Jean ", lastName = " Dupont ", email = " jean.dupont@example.com ", city = " Rouen " },
+            new { id, firstName = "Autre", lastName = "Client", email = "autre@example.com", city = "Caen" },
+        ]);
+
+        var report = await SynchronizeAsync();
+
+        Assert.Equal((2, 1, 1), (report.Received, report.Created, report.Skipped));
+        var customer = Assert.Single(await LocalCustomersAsync());
+        Assert.Equal(("Jean", "Dupont", "jean.dupont@example.com", "Rouen"),
+            (customer.FirstName, customer.LastName, customer.Email, customer.City));
+    }
+
+    [Fact]
+    public async Task Two_simultaneous_syncs_never_fail_with_a_server_error()
+    {
+        var customers = Enumerable.Range(0, 50)
+            .Select(index => Customer(Guid.NewGuid(), email: $"simultane{index}@example.com"))
+            .ToList();
+        ServeCustomers(customers);
+        // flaky-api lente : la seconde synchronisation démarre pendant la première.
+        factory.FlakyHandler.Delay = TimeSpan.FromMilliseconds(500);
+
+        var responses = await Task.WhenAll(_client.PostAsync(Route, null), _client.PostAsync(Route, null));
+
+        // L'une s'exécute, l'autre est refusée proprement (409) au lieu de
+        // provoquer une violation d'index unique (500).
+        Assert.Equal(
+            [HttpStatusCode.OK, HttpStatusCode.Conflict],
+            responses.Select(response => response.StatusCode).Order());
+        var conflict = responses.Single(response => response.StatusCode == HttpStatusCode.Conflict);
+        Assert.Contains("déjà en cours", (await conflict.Content.ReadFromJsonAsync<ErrorResponse>())!.Message);
+        Assert.Equal(50, (await LocalCustomersAsync()).Count);
+    }
 }

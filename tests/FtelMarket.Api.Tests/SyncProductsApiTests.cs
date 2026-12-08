@@ -113,6 +113,37 @@ public class SyncProductsApiTests(FtelMarketApiFactory factory)
             .Where(product => product.Id == productId).Select(product => product.Description).SingleAsync()));
     }
 
+    [Fact]
+    public async Task Sync_failing_returns_502_and_changes_nothing()
+    {
+        var id = Guid.NewGuid();
+        ServeProducts(Product(id, name: "Avant panne"));
+        await SynchronizeAsync();
+        var countBefore = await QueryAsync(dbContext => dbContext.Products.CountAsync());
+
+        factory.FlakyHandler.Respond(_ => FakeFlakyHandler.Failure(HttpStatusCode.BadGateway));
+        var response = await _client.PostAsync(Route, null);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal(countBefore, await QueryAsync(dbContext => dbContext.Products.CountAsync()));
+        Assert.True(await QueryAsync(dbContext => dbContext.Products.AnyAsync(product => product.ExternalId == id)));
+    }
+
+    [Fact]
+    public async Task Sync_skips_products_with_missing_fields_or_negative_stock()
+    {
+        ServeProducts(
+            new { id = Guid.NewGuid(), reference = "PRD-1", name = "", category = "Jardin", price = 10m, stock = 1 },
+            new { id = Guid.NewGuid(), reference = "", name = "Sans référence", category = "Jardin", price = 10m, stock = 1 },
+            new { id = Guid.NewGuid(), reference = "PRD-3", name = "Sans catégorie", category = " ", price = 10m, stock = 1 },
+            new { id = Guid.NewGuid(), reference = "PRD-4", name = "Stock négatif", category = "Jardin", price = 10m, stock = -1 },
+            new { id = Guid.NewGuid(), reference = "PRD-5", name = "Sans prix", category = "Jardin", stock = 1 });
+
+        var report = await SynchronizeAsync();
+
+        Assert.Equal((5, 0), (report.Skipped, report.Created));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-5)]

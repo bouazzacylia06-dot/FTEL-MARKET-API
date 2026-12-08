@@ -214,6 +214,87 @@ public class SyncOrdersApiTests(FtelMarketApiFactory factory)
     }
 
     [Fact]
+    public async Task Sync_failing_returns_502_and_changes_nothing()
+    {
+        var id = Guid.NewGuid();
+        await GivenFlakyApiAsync(Order(id, "EnAttente", lines: [Line(_mouseId)]));
+        await SynchronizeAsync();
+
+        // Les commandes changeraient, mais flaky-api tombe sur la route des commandes.
+        _orders = [];
+        factory.FlakyHandler.Respond(_ => FakeFlakyHandler.Failure());
+        var response = await _client.PostAsync("/api/sync/orders", null);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.NotNull(await LocalOrderAsync(id));
+    }
+
+    [Fact]
+    public async Task Dates_with_an_offset_are_stored_in_utc()
+    {
+        var id = Guid.NewGuid();
+        var order = new
+        {
+            id,
+            orderNumber = "CMD-000002",
+            customerId = _customerId,
+            createdAt = "2024-10-26T09:26:00+02:00",
+            status = "livree",
+            lines = new[] { Line(_mouseId) },
+            total = 10m,
+        };
+        await GivenFlakyApiAsync(order);
+
+        await SynchronizeAsync();
+
+        var local = (await LocalOrderAsync(id))!;
+        // 09:26 à Paris (UTC+2) = 07:26 UTC. Statut accepté quelle que soit la casse.
+        Assert.Equal(new DateTime(2024, 10, 26, 7, 26, 0, DateTimeKind.Utc), local.CreatedAt);
+        Assert.Equal(OrderStatus.Livree, local.Status);
+    }
+
+    [Theory]
+    [InlineData(-1, 1, 10, "2024-10-26T07:26:00+00:00")]
+    [InlineData(10.001, 1, 10, "2024-10-26T07:26:00+00:00")]
+    [InlineData(10, 0, 10, "2024-10-26T07:26:00+00:00")]
+    [InlineData(10, 1, -1, "2024-10-26T07:26:00+00:00")]
+    [InlineData(10, 1, 10.001, "2024-10-26T07:26:00+00:00")]
+    [InlineData(10, 1, 10, null)]
+    public async Task Sync_skips_orders_with_invalid_amounts_quantities_or_dates(
+        decimal total, int quantity, decimal unitPrice, string? createdAt)
+    {
+        await GivenFlakyApiAsync(new
+        {
+            id = Guid.NewGuid(),
+            orderNumber = "CMD-000003",
+            customerId = _customerId,
+            createdAt,
+            status = "Validee",
+            lines = new[] { Line(_mouseId, quantity, unitPrice) },
+            total,
+        });
+
+        var report = await SynchronizeAsync();
+
+        Assert.Equal((1, 0), (report.Skipped, report.Created));
+    }
+
+    [Fact]
+    public async Task Deleting_an_imported_product_from_the_marketplace_keeps_the_order_line()
+    {
+        var id = Guid.NewGuid();
+        await GivenFlakyApiAsync(Order(id, lines: [Line(_mouseId, 1, 10m, "PRD-00001")]));
+        await SynchronizeAsync();
+        var productId = (await LocalOrderAsync(id))!.Lines.Single().ProductId!.Value;
+
+        var response = await _client.DeleteAsync($"/api/products/{productId}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var line = Assert.Single((await LocalOrderAsync(id))!.Lines);
+        Assert.Equal(((int?)null, "PRD-00001", 10m), (line.ProductId, line.ProductReference, line.UnitPrice));
+    }
+
+    [Fact]
     public async Task Customer_removed_from_flaky_api_takes_its_orders_with_it()
     {
         var id = Guid.NewGuid();
