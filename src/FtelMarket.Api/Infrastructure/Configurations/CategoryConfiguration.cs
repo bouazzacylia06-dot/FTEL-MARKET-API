@@ -19,7 +19,7 @@ public class CategoryConfiguration : IEntityTypeConfiguration<Category>
         // Deux catégories ne peuvent pas porter le même nom.
         builder.HasIndex(category => category.Name).IsUnique();
 
-        // Impossible de supprimer une catégorie qui contient encore des produits.
+        // Category (1) ──< (N) Product. Impossible de supprimer une catégorie qui contient encore des produits.
         builder.HasMany(category => category.Products)
             .WithOne(product => product.Category)
             .HasForeignKey(product => product.CategoryId)

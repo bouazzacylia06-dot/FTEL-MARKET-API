@@ -16,12 +16,12 @@ public class OrderLine
 
     public int OrderId { get; set; }
 
-    public Order Order { get; set; } = null!;
+    public virtual Order Order { get; set; } = null!;
 
     /// <summary>Produit du catalogue ; <c>null</c> s'il a été supprimé depuis.</summary>
     public int? ProductId { get; set; }
 
-    public Product? Product { get; set; }
+    public virtual Product? Product { get; set; }
 
     public required string ProductReference { get; set; }
 

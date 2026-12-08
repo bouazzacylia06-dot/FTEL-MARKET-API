@@ -17,7 +17,10 @@ namespace FtelMarket.Api.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("Proxies:ChangeTracking", false)
+                .HasAnnotation("Proxies:CheckEquality", false)
+                .HasAnnotation("Proxies:LazyLoading", true)
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -77,6 +80,14 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("first_name");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(201)
+                        .HasColumnType("character varying(201)")
+                        .HasColumnName("full_name")
+                        .HasComputedColumnSql("first_name || ' ' || last_name", true);
 
                     b.Property<string>("LastName")
                         .IsRequired()
@@ -242,7 +253,7 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("reference");
 
-                    b.Property<int>("SellerId")
+                    b.Property<int?>("SellerId")
                         .HasColumnType("integer")
                         .HasColumnName("seller_id");
 
@@ -271,7 +282,73 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                         });
                 });
 
-            modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.User", b =>
+            modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.Review", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Comment")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer")
+                        .HasColumnName("product_id");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("integer")
+                        .HasColumnName("rating");
+
+                    b.HasKey("Id")
+                        .HasName("pk_reviews");
+
+                    b.HasIndex("ProductId")
+                        .HasDatabaseName("ix_reviews_product_id");
+
+                    b.ToTable("reviews", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_reviews_rating_range", "rating BETWEEN 1 AND 5");
+                        });
+                });
+
+            modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.Seller", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CompanyName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("company_name");
+
+                    b.Property<string>("Country")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("country");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sellers");
+
+                    b.ToTable("sellers", (string)null);
+                });
+
+            modelBuilder.Entity("FtelMarket.Api.Performance.Lab.LabInsertItem", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -284,26 +361,27 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<string>("UserName")
+                    b.Property<string>("Label")
                         .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("user_name");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("label");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("value");
 
                     b.HasKey("Id")
-                        .HasName("pk_users");
+                        .HasName("pk_lab_insert_items");
 
-                    b.HasIndex("UserName")
-                        .IsUnique()
-                        .HasDatabaseName("ix_users_user_name");
-
-                    b.ToTable("users", (string)null);
+                    b.ToTable("lab_insert_items", (string)null);
                 });
 
             modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.Order", b =>
                 {
                     b.HasOne("FtelMarket.Api.Infrastructure.Entities.Customer", "Customer")
-                        .WithMany()
+                        .WithMany("Orders")
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
@@ -322,7 +400,7 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_order_lines_orders_order_id");
 
                     b.HasOne("FtelMarket.Api.Infrastructure.Entities.Product", "Product")
-                        .WithMany()
+                        .WithMany("OrderLines")
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_order_lines_products_product_id");
@@ -341,16 +419,27 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_products_categories_category_id");
 
-                    b.HasOne("FtelMarket.Api.Infrastructure.Entities.User", "Seller")
+                    b.HasOne("FtelMarket.Api.Infrastructure.Entities.Seller", "Seller")
                         .WithMany("Products")
                         .HasForeignKey("SellerId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_products_users_seller_id");
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_products_sellers_seller_id");
 
                     b.Navigation("Category");
 
                     b.Navigation("Seller");
+                });
+
+            modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.Review", b =>
+                {
+                    b.HasOne("FtelMarket.Api.Infrastructure.Entities.Product", "Product")
+                        .WithMany("Reviews")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_reviews_products_product_id");
+
+                    b.Navigation("Product");
                 });
 
             modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.Category", b =>
@@ -358,12 +447,24 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                     b.Navigation("Products");
                 });
 
+            modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.Customer", b =>
+                {
+                    b.Navigation("Orders");
+                });
+
             modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.Order", b =>
                 {
                     b.Navigation("Lines");
                 });
 
-            modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.User", b =>
+            modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.Product", b =>
+                {
+                    b.Navigation("OrderLines");
+
+                    b.Navigation("Reviews");
+                });
+
+            modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.Seller", b =>
                 {
                     b.Navigation("Products");
                 });

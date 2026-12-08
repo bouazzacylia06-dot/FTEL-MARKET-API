@@ -16,9 +16,12 @@ namespace FtelMarket.Api.Infrastructure;
 public static class DataSeeder
 {
     /// <summary>
-    /// Propriétaire des produits tant que l'API n'a pas d'authentification.
+    /// Vendeur des produits créés dans la marketplace, tant que l'API n'a pas d'authentification.
     /// </summary>
-    public const string DemoUserName = "demo";
+    public const string DemoSellerName = "demo";
+
+    /// <summary>Pays des vendeurs créés par l'API.</summary>
+    public const string DefaultCountry = "France";
 
     private static readonly string[] CategoryNames =
         ["PlayStation 5", "Nintendo Switch", "Xbox Series X", "PC"];
@@ -62,8 +65,8 @@ public static class DataSeeder
 
     private static void AddSeedData(DbContext context)
     {
-        var demoUser = context.Set<User>().FirstOrDefault(user => user.UserName == DemoUserName)
-            ?? new User { UserName = DemoUserName, CreatedAt = Utc(2026, 9, 1, 8, 0) };
+        var demoSeller = context.Set<Seller>().FirstOrDefault(seller => seller.CompanyName == DemoSellerName)
+            ?? new Seller { CompanyName = DemoSellerName, Country = DefaultCountry };
 
         var categories = CategoryNames.ToDictionary(name => name, name => new Category { Name = name });
 
@@ -76,7 +79,7 @@ public static class DataSeeder
             Stock = seed.Stock,
             CreatedAt = seed.CreatedAt,
             Category = categories[seed.Category],
-            Seller = demoUser,
+            Seller = demoSeller,
         }));
     }
 

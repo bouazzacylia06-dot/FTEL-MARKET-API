@@ -1,6 +1,10 @@
 namespace FtelMarket.Api.Infrastructure.Entities;
 
-/// <summary>Produit mis en vente dans le catalogue d'un utilisateur.</summary>
+/// <summary>Produit publié par un vendeur dans le catalogue.</summary>
+/// <remarks>
+/// Les propriétés de navigation sont <c>virtual</c> : c'est ce qui permet au
+/// proxy de lazy loading de les redéfinir (partie 7 du TP 3).
+/// </remarks>
 public class Product
 {
     public int Id { get; set; }
@@ -28,12 +32,17 @@ public class Product
     /// <summary>Un produit est rangé dans une, et une seule, catégorie.</summary>
     public int CategoryId { get; set; }
 
-    public Category Category { get; set; } = null!;
+    public virtual Category Category { get; set; } = null!;
 
-    /// <summary>Utilisateur dont le catalogue contient ce produit.</summary>
-    public int SellerId { get; set; }
+    /// <summary>Vendeur qui publie le produit ; facultatif.</summary>
+    public int? SellerId { get; set; }
 
-    public User Seller { get; set; } = null!;
+    public virtual Seller? Seller { get; set; }
+
+    public virtual ICollection<Review> Reviews { get; set; } = [];
+
+    /// <summary>Lignes de commande qui ont vendu ce produit.</summary>
+    public virtual ICollection<OrderLine> OrderLines { get; set; } = [];
 
     /// <summary>
     /// Identifiant du produit dans flaky-api ; <c>null</c> pour un produit créé
@@ -41,6 +50,14 @@ public class Product
     /// </summary>
     public Guid? ExternalId { get; set; }
 
-    /// <summary>Référence commerciale venant de flaky-api (ex. « PRD-00001 »).</summary>
+    /// <summary>Référence commerciale (ex. « PRD-00001 »).</summary>
     public string? Reference { get; set; }
+
+    /// <summary>
+    /// Expérience de la partie 6.4 du TP 3 : propriété calculée en C#, sans
+    /// setter, donc ignorée par EF Core (aucune colonne). Elle est utilisable
+    /// sur un produit déjà chargé, mais pas dans une requête LINQ to Entities :
+    /// EF Core ne peut pas la traduire en SQL.
+    /// </summary>
+    public bool EstEnPromo => Stock < 10;
 }

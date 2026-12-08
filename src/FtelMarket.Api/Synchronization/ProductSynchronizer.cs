@@ -13,7 +13,7 @@ namespace FtelMarket.Api.Synchronization;
 /// <remarks>
 /// Seuls les produits ayant un <see cref="Product.ExternalId"/> sont concernés :
 /// les produits créés dans la marketplace ne sont jamais modifiés ni supprimés.
-/// Les produits importés appartiennent au vendeur <see cref="SellerUserName"/>
+/// Les produits importés appartiennent au vendeur <see cref="SellerName"/>
 /// et leurs catégories sont retrouvées par nom, ou créées si besoin.
 /// </remarks>
 public class ProductSynchronizer(
@@ -23,7 +23,7 @@ public class ProductSynchronizer(
     ILogger<ProductSynchronizer> logger)
 {
     /// <summary>Vendeur propriétaire des produits importés de flaky-api.</summary>
-    public const string SellerUserName = "flaky";
+    public const string SellerName = "flaky";
 
     /// <exception cref="FlakyApiException">
     /// flaky-api a échoué : la synchronisation est abandonnée et la base n'est pas modifiée.
@@ -55,8 +55,10 @@ public class ProductSynchronizer(
         }
 
         // 3. Vendeur et catégories : chargés une fois, puis retrouvés en mémoire.
-        var seller = await dbContext.Users.SingleOrDefaultAsync(user => user.UserName == SellerUserName, cancellationToken)
-            ?? dbContext.Users.Add(new User { UserName = SellerUserName, CreatedAt = now }).Entity;
+        var seller = await dbContext.Sellers
+                .OrderBy(seller => seller.Id)
+                .FirstOrDefaultAsync(seller => seller.CompanyName == SellerName, cancellationToken)
+            ?? dbContext.Sellers.Add(new Seller { CompanyName = SellerName, Country = DataSeeder.DefaultCountry }).Entity;
 
         // Insensible à la casse : « jardin » ne doit pas créer une seconde catégorie « Jardin ».
         var categories = await dbContext.Categories

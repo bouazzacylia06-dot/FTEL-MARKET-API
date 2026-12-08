@@ -8,5 +8,5 @@ public class Category
     public required string Name { get; set; }
 
     /// <summary>Une catégorie regroupe plusieurs produits.</summary>
-    public ICollection<Product> Products { get; set; } = [];
+    public virtual ICollection<Product> Products { get; set; } = [];
 }

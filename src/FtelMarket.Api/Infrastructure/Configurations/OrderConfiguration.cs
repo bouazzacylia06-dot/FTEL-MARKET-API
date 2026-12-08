@@ -29,13 +29,9 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         // Total d'une commande : jusqu'à 12 chiffres, au centime.
         builder.Property(order => order.Total).HasPrecision(12, 2);
 
-        // Un client disparu de flaky-api emporte ses commandes : c'est la source de vérité.
-        builder.HasOne(order => order.Customer)
-            .WithMany()
-            .HasForeignKey(order => order.CustomerId)
-            .IsRequired()
-            .OnDelete(DeleteBehavior.Cascade);
+        // La relation avec le client est déclarée dans CustomerConfiguration.
 
+        // Order (1) ──< (N) OrderLine.
         builder.HasMany(order => order.Lines)
             .WithOne(line => line.Order)
             .HasForeignKey(line => line.OrderId)

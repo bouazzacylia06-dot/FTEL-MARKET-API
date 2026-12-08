@@ -18,8 +18,9 @@ public class OrderLineConfiguration : IEntityTypeConfiguration<OrderLine>
 
         // Supprimer un produit du catalogue ne supprime pas l'historique des
         // ventes : la ligne garde sa référence et son prix, et perd juste le lien.
+        // Product (1) ──< (N) OrderLine.
         builder.HasOne(line => line.Product)
-            .WithMany()
+            .WithMany(product => product.OrderLines)
             .HasForeignKey(line => line.ProductId)
             .IsRequired(false)
             .OnDelete(DeleteBehavior.SetNull);

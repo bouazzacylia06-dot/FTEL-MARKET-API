@@ -1,5 +1,7 @@
 using FtelMarket.Api.Infrastructure;
 using FtelMarket.Api.Infrastructure.Flaky;
+using FtelMarket.Api.Performance;
+using FtelMarket.Api.Performance.Lab;
 using FtelMarket.Api.Synchronization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Http.Resilience;
@@ -57,13 +59,47 @@ var connectionString = builder.Configuration.GetConnectionString("FtelMarket")
     ?? throw new InvalidOperationException(
         "La chaîne de connexion 'FtelMarket' est absente (voir appsettings.Development.json).");
 
-builder.Services.AddDbContext<FtelMarketDbContext>(options => options
-    .UseNpgsql(connectionString)
-    // Tables et colonnes en snake_case, la convention PostgreSQL (pas de guillemets en SQL).
-    .UseSnakeCaseNamingConvention()
-    // Données initiales, appliquées par `dotnet ef database update`.
-    .UseSeeding((context, _) => DataSeeder.Seed(context))
-    .UseAsyncSeeding((context, _, cancellationToken) => DataSeeder.SeedAsync(context, cancellationToken)));
+// Laboratoire de performance du TP 3 (section "PerformanceLab" de la configuration).
+var labSettings = builder.Configuration.GetSection("PerformanceLab");
+
+// Scoped : un compteur par requête HTTP, partagé par le DbContext de cette requête.
+builder.Services.AddScoped<SqlQueryCounter>();
+builder.Services.AddScoped<QueryCounterInterceptor>();
+
+builder.Services.AddDbContext<FtelMarketDbContext>((serviceProvider, options) =>
+{
+    options
+        // Proxies de lazy loading : les navigations virtual se chargent au premier
+        // accès. Désactivé par défaut dans FtelMarketDbContext (risque de N+1) et
+        // activé explicitement par les expériences qui l'étudient.
+        .UseLazyLoadingProxies()
+        .UseNpgsql(connectionString)
+        // Tables et colonnes en snake_case, la convention PostgreSQL (pas de guillemets en SQL).
+        .UseSnakeCaseNamingConvention()
+        // Compte chaque commande SQL réellement exécutée (y compris celles du lazy loading).
+        .AddInterceptors(serviceProvider.GetRequiredService<QueryCounterInterceptor>())
+        // Données initiales, appliquées par `dotnet ef database update`.
+        .UseSeeding((context, _) => DataSeeder.Seed(context))
+        .UseAsyncSeeding((context, _, cancellationToken) => DataSeeder.SeedAsync(context, cancellationToken));
+
+    // En développement : chaque commande SQL et sa durée dans la console.
+    // Désactivable (PerformanceLab:LogSqlToConsole) : écrire le SQL coûte plus
+    // cher que l'exécuter, ce qui fausserait les mesures du laboratoire.
+    if (builder.Environment.IsDevelopment() && labSettings.GetValue("LogSqlToConsole", true))
+    {
+        options
+            .LogTo(
+                Console.WriteLine,
+                [DbLoggerCategory.Database.Command.Name],
+                LogLevel.Information)
+            // Affiche la valeur des paramètres SQL : indispensable en TP,
+            // interdit en production (fuite de données personnelles).
+            .EnableSensitiveDataLogging();
+    }
+});
+
+builder.Services.AddScoped<LabDataSeeder>();
+builder.Services.AddScoped<LabBench>();
 
 // Le front (http://localhost:3000) n'a pas la même origine que l'API :
 // le navigateur bloque ses appels tant que l'API ne l'autorise pas explicitement.
@@ -140,6 +176,19 @@ builder.Services.AddScoped<OrderSynchronizer>();
 builder.Services.AddSingleton<SynchronizationLock>();
 
 var app = builder.Build();
+
+// Au démarrage : migrations, puis (si demandé) jeu de données du laboratoire.
+// Le seeding du TP 1 (UseAsyncSeeding) est déclenché par MigrateAsync.
+using (var scope = app.Services.CreateScope())
+{
+    var context = scope.ServiceProvider.GetRequiredService<FtelMarketDbContext>();
+    await context.Database.MigrateAsync();
+
+    if (labSettings.GetValue("SeedOnStartup", false))
+    {
+        await scope.ServiceProvider.GetRequiredService<LabDataSeeder>().SeedAsync();
+    }
+}
 
 // Configure the HTTP request pipeline.
 app.UseExceptionHandler();

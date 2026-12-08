@@ -23,5 +23,19 @@ public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
         builder.Property(customer => customer.LastName).IsRequired().HasMaxLength(NameMaxLength);
         builder.Property(customer => customer.Email).IsRequired().HasMaxLength(EmailMaxLength);
         builder.Property(customer => customer.City).IsRequired().HasMaxLength(CityMaxLength);
+
+        // Colonne générée PostgreSQL (GENERATED ALWAYS AS ... STORED) : la base
+        // la recalcule à chaque écriture, EF Core ne l'envoie jamais.
+        builder.Property(customer => customer.FullName)
+            .HasMaxLength(2 * NameMaxLength + 1)
+            .HasComputedColumnSql("first_name || ' ' || last_name", stored: true);
+
+        // Customer (1) ──< (N) Order : un client disparu de flaky-api emporte ses
+        // commandes, puisque flaky-api est la source de vérité.
+        builder.HasMany(customer => customer.Orders)
+            .WithOne(order => order.Customer)
+            .HasForeignKey(order => order.CustomerId)
+            .IsRequired()
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

@@ -57,9 +57,9 @@ public class SyncProductsApiTests(FtelMarketApiFactory factory)
 
         var seller = await QueryAsync(dbContext => dbContext.Products
             .Where(product => product.ExternalId == id)
-            .Select(product => product.Seller.UserName)
+            .Select(product => product.Seller!.CompanyName)
             .SingleAsync());
-        Assert.Equal(ProductSynchronizer.SellerUserName, seller);
+        Assert.Equal(ProductSynchronizer.SellerName, seller);
     }
 
     [Fact]

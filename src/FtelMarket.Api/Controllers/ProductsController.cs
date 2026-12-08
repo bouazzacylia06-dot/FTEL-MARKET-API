@@ -65,13 +65,15 @@ public class ProductsController(FtelMarketDbContext dbContext, TimeProvider time
             return CategoryNotFound(request.CategoryId.Value);
         }
 
-        // Pas encore d'authentification : le produit rejoint le catalogue de
-        // l'utilisateur de démonstration. C'est ici que viendra l'utilisateur connecté.
+        // Pas encore d'authentification : le produit est publié par le vendeur
+        // de démonstration. C'est ici que viendra le vendeur connecté.
         // S'il a été supprimé de la base, on le recrée plutôt que de répondre 500.
+        // Le nom d'un vendeur n'est pas unique : on prend le plus ancien.
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var seller = await dbContext.Users
-            .SingleOrDefaultAsync(user => user.UserName == DataSeeder.DemoUserName, cancellationToken)
-            ?? new User { UserName = DataSeeder.DemoUserName, CreatedAt = now };
+        var seller = await dbContext.Sellers
+            .OrderBy(seller => seller.Id)
+            .FirstOrDefaultAsync(seller => seller.CompanyName == DataSeeder.DemoSellerName, cancellationToken)
+            ?? new Seller { CompanyName = DataSeeder.DemoSellerName, Country = DataSeeder.DefaultCountry };
 
         var product = new Product
         {

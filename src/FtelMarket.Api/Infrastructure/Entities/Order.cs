@@ -13,7 +13,7 @@ public class Order
 
     public int CustomerId { get; set; }
 
-    public Customer Customer { get; set; } = null!;
+    public virtual Customer Customer { get; set; } = null!;
 
     /// <summary>Instant de la commande, en UTC.</summary>
     public DateTime CreatedAt { get; set; }
@@ -23,5 +23,5 @@ public class Order
     /// <summary>Montant total, tel que facturé par flaky-api.</summary>
     public decimal Total { get; set; }
 
-    public ICollection<OrderLine> Lines { get; set; } = [];
+    public virtual ICollection<OrderLine> Lines { get; set; } = [];
 }

@@ -18,6 +18,10 @@ public class StartupTests
             builder.UseEnvironment("Development");
             builder.UseSetting("ConnectionStrings:FtelMarket", FtelMarketApiFactory.ConnectionString);
             builder.UseSetting("Logs:Directory", Path.Combine(Path.GetTempPath(), "ftelmarket-tests-logs"));
+            // Le jeu de données du laboratoire (activé en développement) viderait
+            // la base de tests : il est coupé ici aussi.
+            builder.UseSetting("PerformanceLab:SeedOnStartup", "false");
+            builder.UseSetting("PerformanceLab:LogSqlToConsole", "false");
             foreach (var (key, value) in settings)
             {
                 builder.UseSetting(key, value);
