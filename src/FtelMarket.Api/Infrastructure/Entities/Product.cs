@@ -34,4 +34,13 @@ public class Product
     public int SellerId { get; set; }
 
     public User Seller { get; set; } = null!;
+
+    /// <summary>
+    /// Identifiant du produit dans flaky-api ; <c>null</c> pour un produit créé
+    /// dans la marketplace, que la synchronisation ne touche jamais.
+    /// </summary>
+    public Guid? ExternalId { get; set; }
+
+    /// <summary>Référence commerciale venant de flaky-api (ex. « PRD-00001 »).</summary>
+    public string? Reference { get; set; }
 }

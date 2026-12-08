@@ -17,9 +17,11 @@ public class CategoriesApiTests(FtelMarketApiFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var categories = await response.Content.ReadFromJsonAsync<List<CategoryResponse>>();
         Assert.NotNull(categories);
+        // Les catégories initiales viennent en tête ; la synchronisation des
+        // produits peut en ajouter d'autres à la suite (voir SyncProductsApiTests).
         Assert.Equal(
             ["PlayStation 5", "Nintendo Switch", "Xbox Series X", "PC"],
-            categories.Select(category => category.Name));
+            categories.Take(4).Select(category => category.Name));
         Assert.Equal(categories.OrderBy(category => category.Id), categories);
     }
 
