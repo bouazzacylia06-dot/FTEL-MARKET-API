@@ -62,6 +62,7 @@ public class OrderSynchronizer(
             .AsNoTracking()
             .Where(product => product.ExternalId != null)
             .ToDictionaryAsync(product => product.ExternalId!.Value, product => product.Id, cancellationToken);
+        LogPhase("clés clients et produits chargées", persistStart);
 
         // 3. Commandes attendues, validées et traduites en valeurs locales.
         var remoteIds = remoteOrders.Select(order => order.Id).ToHashSet();
@@ -95,6 +96,7 @@ public class OrderSynchronizer(
                     .ToList(),
             })
             .ToDictionaryAsync(order => order.ExternalId, cancellationToken);
+        LogPhase("commandes reçues validées, commandes existantes chargées", persistStart);
 
         // 5. Différences, calculées entièrement en mémoire.
         var toInsert = new List<(Guid ExternalId, OrderData Data)>();
@@ -124,6 +126,7 @@ public class OrderSynchronizer(
             .Select(order => order.Id)
             .ToList();
         var updated = headersToUpdate.Select(order => order.Id).Union(linesToReplace.Select(order => order.OrderId)).Count();
+        LogPhase("différences calculées", persistStart);
 
         // 6. Écriture des seules différences, dans une transaction : tout ou rien.
         if (toInsert.Count + updated + idsToDelete.Count > 0)
@@ -164,6 +167,7 @@ public class OrderSynchronizer(
             if (toInsert.Count > 0)
             {
                 await CopyOrdersAsync(toInsert, cancellationToken);
+                LogPhase("COPY des commandes", persistStart);
 
                 var insertedExternalIds = toInsert.Select(order => order.ExternalId).ToList();
                 var insertedIds = await dbContext.Orders
@@ -173,10 +177,13 @@ public class OrderSynchronizer(
 
                 linesToInsert.AddRange(toInsert.SelectMany(order =>
                     order.Data.Lines.Select(line => (insertedIds[order.ExternalId], line))));
+                LogPhase("clés des nouvelles commandes relues", persistStart);
             }
 
             await CopyOrderLinesAsync(linesToInsert, cancellationToken);
+            LogPhase("COPY des lignes", persistStart);
             await transaction.CommitAsync(cancellationToken);
+            LogPhase("transaction validée", persistStart);
         }
 
         var report = new SyncReport(
@@ -196,6 +203,12 @@ public class OrderSynchronizer(
 
         return report;
     }
+
+    /// <summary>Temps écoulé depuis le début du traitement, par phase (niveau Debug).</summary>
+    private void LogPhase(string phase, long persistStart) =>
+        logger.LogDebug(
+            "Commandes : {Phase} à {ElapsedMilliseconds} ms",
+            phase, (long)timeProvider.GetElapsedTime(persistStart).TotalMilliseconds);
 
     /// <summary>
     /// Insertion en masse par <c>COPY … FROM STDIN (FORMAT BINARY)</c> : un seul
