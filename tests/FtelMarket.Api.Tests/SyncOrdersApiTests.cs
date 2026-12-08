@@ -129,6 +129,35 @@ public class SyncOrdersApiTests(FtelMarketApiFactory factory)
     }
 
     [Fact]
+    public async Task Sync_updates_only_the_header_when_lines_are_unchanged()
+    {
+        var id = Guid.NewGuid();
+        await GivenFlakyApiAsync(Order(id, "Validee", lines: [Line(_mouseId), Line(_keyboardId, unitPrice: 20m)]));
+        await SynchronizeAsync();
+        var lineIdsBefore = (await LocalOrderAsync(id))!.Lines.Select(line => line.Id).ToList();
+
+        _orders = [Order(id, "Livree", lines: [Line(_mouseId), Line(_keyboardId, unitPrice: 20m)])];
+        var report = await SynchronizeAsync();
+
+        Assert.Equal(1, report.Updated);
+        var order = (await LocalOrderAsync(id))!;
+        Assert.Equal(OrderStatus.Livree, order.Status);
+        // Lignes identiques : elles n'ont été ni supprimées ni réinsérées.
+        Assert.Equal(lineIdsBefore, order.Lines.Select(line => line.Id));
+    }
+
+    [Fact]
+    public async Task Sync_twice_with_a_line_without_product_changes_nothing()
+    {
+        await GivenFlakyApiAsync(Order(Guid.NewGuid(), lines: [Line(Guid.NewGuid(), reference: "PRD-99999")]));
+        await SynchronizeAsync();
+
+        var report = await SynchronizeAsync();
+
+        Assert.Equal((0, 0, 0), (report.Created, report.Updated, report.Deleted));
+    }
+
+    [Fact]
     public async Task Sync_deletes_orders_missing_from_flaky_api()
     {
         Guid kept = Guid.NewGuid(), removed = Guid.NewGuid();
