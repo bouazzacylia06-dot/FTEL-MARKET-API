@@ -60,3 +60,12 @@ Content-Type: application/json
 
 ### Supprimer un produit -> 204 (puis 404)
 DELETE {{baseUrl}}/products/2
+
+### Synchroniser les clients depuis flaky-api -> 200 + bilan (502 si flaky-api échoue)
+POST {{baseUrl}}/sync/customers
+
+### Synchroniser les produits (après les clients)
+POST {{baseUrl}}/sync/products
+
+### Synchroniser les commandes (après les clients et les produits)
+POST {{baseUrl}}/sync/orders
