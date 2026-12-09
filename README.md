@@ -1,6 +1,7 @@
 # FTELMarket — API
 
-API ASP.NET Core (.NET 10) des TP « Installation et CRUD » et « API Externe ».
+API ASP.NET Core (.NET 10) des TP « Installation et CRUD », « API Externe » et
+« Entity Framework Core & Performances ».
 Elle sert le front
 [FTEL-MARKET-FRONT](https://github.com/chrisfarin2/FTEL-MARKET-FRONT), persiste
 les données dans PostgreSQL via Entity Framework Core en *Code First*, et
@@ -52,6 +53,24 @@ Chaque appel renvoie un bilan (ici, la première synchronisation des clients) :
 Logs : `src/FtelMarket.Api/logs/` (texte lisible et JSON structuré, un fichier
 par jour, ignorés par git).
 
+### Laboratoire de performance (TP 3)
+
+En développement, l'API génère au démarrage un jeu de données d'environ
+860 000 lignes (`PerformanceLab:SeedOnStartup`). **Ce jeu remplace toutes les
+données de la base de développement.** La génération ne se fait qu'une fois :
+elle est sautée si des avis existent déjà. Comptez une vingtaine de minutes sur
+une machine modeste.
+
+```bash
+# Mesures sans le SQL dans la console (écrire le SQL fausse les temps)
+PerformanceLab__LogSqlToConsole=false dotnet run -c Release
+
+curl http://localhost:5082/api/lab/loading/summary            # une expérience
+curl "http://localhost:5082/api/catalog/products?sortBy=price"  # le catalogue
+```
+
+Réponses aux 21 questions et mesures : [`docs/TP3-compte-rendu.md`](docs/TP3-compte-rendu.md).
+
 ### Tests
 
 ```bash
@@ -59,11 +78,12 @@ docker compose up -d   # les tests utilisent une base dédiée, ftelmarket_tests
 dotnet test
 ```
 
-89 tests : tests d'intégration (API réelle en mémoire + PostgreSQL) et tests
+124 tests : tests d'intégration (API réelle en mémoire + PostgreSQL) et tests
 unitaires de `FlakyService`. flaky-api y est remplacée par un faux serveur
 (`FakeFlakyHandler`) : pannes HTTP, coupures réseau, lenteurs, JSON illisible,
 pagination, données invalides et synchronisations simultanées sont ainsi testés
-de façon déterministe. Couverture mesurée (coverlet) : 100 % des lignes des
+de façon déterministe. Le seeder du laboratoire est testé sur sa propre base
+(`ftelmarket_lab_tests`), car il vide toutes les tables. Couverture mesurée (coverlet) : 100 % des lignes des
 synchronisations, des contrôleurs et du client flaky-api.
 
 ```bash
@@ -83,6 +103,8 @@ dotnet test --collect:"XPlat Code Coverage"   # rapport coverage.cobertura.xml
 | `POST`   | `/api/sync/customers` | 200 + bilan               | 502 `{ message }` (flaky-api en échec, rien n'est modifié) · 409 (synchronisation déjà en cours) |
 | `POST`   | `/api/sync/products`  | 200 + bilan               | 502 · 409 (idem)                                            |
 | `POST`   | `/api/sync/orders`    | 200 + bilan               | 502 · 409 (idem)                                            |
+| `GET`    | `/api/catalog/products` | 200 + page du catalogue et mesures | 400 ProblemDetails (paramètres invalides)          |
+| `*`      | `/api/lab/...`        | 200 + mesures (Development uniquement) | 404 hors développement                         |
 
 Deux formats d'erreur, comme l'attend le front (`src/lib/api/errors.ts`) :
 les erreurs **de saisie** sont des ProblemDetails (RFC 9457) produits par
@@ -96,13 +118,15 @@ src/FtelMarket.Api/
 ├── Controllers/          Points d'entrée HTTP (ControllerBase + [ApiController])
 ├── Models/               Contrat d'API : requêtes, réponses, erreurs (DTO)
 ├── Infrastructure/       Tout ce qui touche à l'extérieur : base de données, API tierce
-│   ├── Entities/         Tables : Product, Category, User, Customer, Order, OrderLine
+│   ├── Entities/         Tables : Product, Category, Seller, Review, Customer, Order, OrderLine
 │   ├── Configurations/   Fluent API (IEntityTypeConfiguration<T>) par table
 │   ├── Migrations/       Générées par `dotnet ef migrations add`
 │   ├── Flaky/            Client de flaky-api : FlakySettings, FlakyService, contrats JSON
-│   ├── DataSeeder.cs     Données initiales
+│   ├── DataSeeder.cs     Données de démonstration (TP 1)
 │   └── FtelMarketDbContext.cs
 ├── Synchronization/      Réconciliation flaky-api -> base (clients, produits, commandes)
+├── Performance/          TP 3 : compteur de requêtes, intercepteur, LabDataSeeder
+│   └── Lab/              LabBench et LabController (expériences, Development uniquement)
 ├── appsettings*.json     Configuration (connexion, CORS, flaky-api, niveaux de log)
 └── Program.cs            Enregistrement des services et pipeline HTTP
 ```
@@ -127,19 +151,29 @@ front, et l'API n'expose jamais un champ par accident.
 ## Modèle de données
 
 ```
-users (1) ──< products >── (1) categories
+sellers (0..1) ──< products >── (1) categories
+                      │
+                      └──< reviews
 ```
 
-- **User** : `id`, `user_name` (unique), `created_at`. Chaque utilisateur
-  possède un catalogue de produits.
+- **Seller** : `id`, `company_name` (≤ 200, non unique), `country`. Remplace
+  la table `users` des TP 1 et 2 (renommée par la migration
+  `AddPerformanceModel`, sans perte de données). Supprimer un vendeur laisse ses
+  produits sans vendeur (`SET NULL`).
+- **Review** : `id`, `rating` (1 à 5, CHECK), `comment`, `created_at`,
+  `product_id` (`CASCADE`).
 - **Product** : `id`, `name` (≤ 200), `description` (facultative, ≤ 1000),
   `price` `numeric(10,2)` > 0, `stock` ≥ 0, `created_at` (UTC),
-  `category_id` (obligatoire), `seller_id` (obligatoire).
+  `category_id` (obligatoire), `seller_id` (facultatif).
 - **Category** : `id`, `name` (unique, ≤ 100). Une catégorie regroupe plusieurs
   produits ; elle ne peut pas être supprimée tant qu'elle en contient (`RESTRICT`).
 
-Tant qu'il n'y a pas d'authentification, les produits créés rejoignent le
-catalogue de l'utilisateur `demo` (créé par le seeding).
+Tant qu'il n'y a pas d'authentification, les produits créés sont publiés par le
+vendeur `demo` (créé par le seeding).
+
+Les navigations sont `virtual` et les proxies de lazy loading installés, mais le
+lazy loading est **désactivé par défaut** (`ChangeTracker.LazyLoadingEnabled = false`) :
+il cache des requêtes (problème N+1). Le code charge explicitement ce qu'il lit.
 
 ### Données synchronisées depuis flaky-api
 
@@ -148,8 +182,8 @@ customers (1) ──< orders (1) ──< order_lines >── (0..1) products
 ```
 
 - **Customer** : `id`, `external_id` (uuid unique), `first_name`, `last_name`,
-  `email`, `city`. Un acheteur du système e-commerce, distinct d'un `User`
-  (vendeur qui possède un catalogue).
+  `email`, `city`, `full_name` (colonne générée par PostgreSQL). Un acheteur
+  du système e-commerce, distinct d'un `Seller`.
 - **Product** (table existante) : + `external_id` (uuid, unique, `NULL` pour un
   produit créé dans la marketplace) et `reference`. Les produits importés
   appartiennent au vendeur `flaky` ; leurs catégories sont retrouvées par nom

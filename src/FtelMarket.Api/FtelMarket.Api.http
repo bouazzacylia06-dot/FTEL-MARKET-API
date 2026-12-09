@@ -69,3 +69,54 @@ POST {{baseUrl}}/sync/products
 
 ### Synchroniser les commandes (après les clients et les produits)
 POST {{baseUrl}}/sync/orders
+
+### TP 3 — Catalogue : une page triée par prix
+GET {{baseUrl}}/catalog/products?sortBy=price&pageSize=20
+
+### TP 3 — Catalogue : recherche, filtres et total
+GET {{baseUrl}}/catalog/products?search=wooden&categoryId=3&minPrice=100&maxPrice=500&inStockOnly=true&minRating=4&includeTotal=true
+
+### TP 3 — Catalogue : produits les mieux notés
+GET {{baseUrl}}/catalog/products?sortBy=rating&sortDescending=true
+
+### TP 3 — Laboratoire (Development) : volumes de la base
+GET {{baseUrl}}/lab/counts
+
+### TP 3 — 5. Stratégies d'insertion (long : environ 2 minutes)
+POST {{baseUrl}}/lab/insertions
+
+### TP 3 — 6.1 Filtre en mémoire contre filtre SQL
+GET {{baseUrl}}/lab/filtering/list-vs-queryable
+
+### TP 3 — 6.2 AsEnumerable puis Count
+GET {{baseUrl}}/lab/filtering/as-enumerable
+
+### TP 3 — 6.3 Exécution différée
+GET {{baseUrl}}/lab/filtering/deferred-execution
+
+### TP 3 — 6.4 Méthode et propriété non traduisibles
+GET {{baseUrl}}/lab/filtering/untranslatable
+
+### TP 3 — 7.5 Lazy, eager, explicit, projection
+GET {{baseUrl}}/lab/loading/summary
+
+### TP 3 — 8. Single query contre split query (long)
+GET {{baseUrl}}/lab/cartesian
+
+### TP 3 — 9. AsNoTracking (Q18, Q19, Q20)
+GET {{baseUrl}}/lab/tracking
+
+###
+GET {{baseUrl}}/lab/tracking/save-untracked
+
+###
+GET {{baseUrl}}/lab/tracking/lazy-untracked
+
+### TP 3 — 10. Pagination en mémoire contre en base
+GET {{baseUrl}}/lab/pagination?page=0
+
+### TP 3 — 12. Index (plans EXPLAIN ANALYZE) et ExecuteUpdate
+GET {{baseUrl}}/lab/indexes
+
+###
+GET {{baseUrl}}/lab/bulk-update
