@@ -182,6 +182,9 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var context = scope.ServiceProvider.GetRequiredService<FtelMarketDbContext>();
+    // Une migration peut construire un index sur une grosse table : bien plus
+    // long que les 30 s par défaut d'une commande. Ce contexte ne sert qu'ici.
+    context.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
     await context.Database.MigrateAsync();
 
     if (labSettings.GetValue("SeedOnStartup", false))

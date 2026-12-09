@@ -49,15 +49,22 @@ public class CatalogController(FtelMarketDbContext dbContext, LabBench bench) : 
         var run = await bench.RunAsync(async () =>
         {
             var products = Filter(dbContext.Products.AsNoTracking().TagWith("Catalogue"), query);
+            var projected = UsesReviewStatistics(query) ? ProjectWithReviewStatistics(products) : Project(products);
 
-            var rows = await Sort(Project(products), query.SortBy, query.SortDescending)
+            if (query.MinRating is { } minRating)
+            {
+                // Un produit sans avis a une moyenne NULL : il est exclu.
+                projected = projected.Where(row => row.AverageRating >= minRating);
+            }
+
+            var rows = await Sort(projected, query.SortBy, query.SortDescending)
                 .Skip((query.Page - 1) * pageSize)
                 .Take(pageSize + 1)
                 .ToListAsync(cancellationToken);
 
             if (query.IncludeTotal)
             {
-                totalCount = await products.CountAsync(cancellationToken);
+                totalCount = await projected.CountAsync(cancellationToken);
             }
 
             trackedEntities = dbContext.ChangeTracker.Entries().Count();
@@ -114,15 +121,26 @@ public class CatalogController(FtelMarketDbContext dbContext, LabBench bench) : 
             products = products.Where(p => p.Stock > 0);
         }
 
-        if (query.MinRating is { } minRating)
-        {
-            // Un produit sans avis a une moyenne NULL : il est exclu.
-            products = products.Where(p => p.Reviews.Average(r => (double?)r.Rating) >= minRating);
-        }
-
         return products;
     }
 
+    /// <summary>
+    /// Trier par note ou par nombre d'avis exige de les connaître pour TOUS les
+    /// produits filtrés : une seule agrégation des avis est alors moins chère.
+    /// </summary>
+    /// <remarks>
+    /// Le filtre <c>minRating</c> seul n'en fait pas partie (mesuré) : combiné à
+    /// d'autres filtres, la sous-requête corrélée ne porte que sur les produits
+    /// restants (5 000 pour une catégorie), bien moins que les 500 000 avis.
+    /// </remarks>
+    private static bool UsesReviewStatistics(CatalogQuery query) =>
+        query.SortBy is CatalogSort.Rating or CatalogSort.ReviewCount;
+
+    /// <summary>
+    /// Tri par nom, prix, stock ou date : EF Core applique le LIMIT dans une
+    /// sous-requête, puis calcule note, avis et ventes (sous-requêtes corrélées)
+    /// pour les seules lignes de la page.
+    /// </summary>
     private static IQueryable<CatalogProductRow> Project(IQueryable<Product> products) =>
         products.Select(p => new CatalogProductRow
         {
@@ -140,6 +158,44 @@ public class CatalogController(FtelMarketDbContext dbContext, LabBench bench) : 
             ReviewCount = p.Reviews.Count,
             QuantitySold = p.OrderLines.Sum(l => (int?)l.Quantity) ?? 0,
         });
+
+    /// <summary>
+    /// Tri ou filtre sur la note : une sous-requête corrélée par produit
+    /// (100 000 exécutions) est remplacée par UNE agrégation des avis
+    /// (GROUP BY product_id, lue dans l'index couvrant), jointe aux produits.
+    /// </summary>
+    private IQueryable<CatalogProductRow> ProjectWithReviewStatistics(IQueryable<Product> products)
+    {
+        var reviewStatistics = dbContext.Reviews
+            .GroupBy(review => review.ProductId)
+            .Select(group => new
+            {
+                ProductId = group.Key,
+                AverageRating = group.Average(review => (double)review.Rating),
+                ReviewCount = group.Count(),
+            });
+
+        return from p in products
+               join statistics in reviewStatistics on p.Id equals statistics.ProductId into productStatistics
+               from statistics in productStatistics.DefaultIfEmpty()
+               select new CatalogProductRow
+               {
+                   Id = p.Id,
+                   Name = p.Name,
+                   Reference = p.Reference,
+                   Price = p.Price,
+                   Stock = p.Stock,
+                   CreatedAt = p.CreatedAt,
+                   CategoryId = p.CategoryId,
+                   CategoryName = p.Category.Name,
+                   SellerId = p.SellerId,
+                   SellerName = p.Seller!.CompanyName,
+                   // LEFT JOIN : NULL pour un produit sans avis.
+                   AverageRating = (double?)statistics.AverageRating,
+                   ReviewCount = (int?)statistics.ReviewCount ?? 0,
+                   QuantitySold = p.OrderLines.Sum(l => (int?)l.Quantity) ?? 0,
+               };
+    }
 
     private static IQueryable<CatalogProductRow> Sort(IQueryable<CatalogProductRow> rows, CatalogSort sortBy, bool descending)
     {

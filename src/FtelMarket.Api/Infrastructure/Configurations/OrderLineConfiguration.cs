@@ -25,6 +25,10 @@ public class OrderLineConfiguration : IEntityTypeConfiguration<OrderLine>
             .IsRequired(false)
             .OnDelete(DeleteBehavior.SetNull);
 
+        // Index couvrant : la quantité vendue d'un produit se calcule depuis l'index seul.
+        builder.HasIndex(line => line.ProductId)
+            .IncludeProperties(line => line.Quantity);
+
         builder.ToTable(table =>
         {
             table.HasCheckConstraint("ck_order_lines_quantity_positive", "quantity > 0");

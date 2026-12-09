@@ -35,6 +35,8 @@ public sealed class LabDataSeeder(FtelMarketDbContext context, ILogger<LabDataSe
 
     private const int BogusSeed = 8675309;
 
+    private static readonly TimeSpan SeedCommandTimeout = TimeSpan.FromMinutes(10);
+
     /// <summary>« Aujourd'hui » du jeu de données : les dates sont générées avant.</summary>
     private static readonly DateTime ReferenceDate = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -61,19 +63,31 @@ public sealed class LabDataSeeder(FtelMarketDbContext context, ILogger<LabDataSe
         volumes ??= SeedVolumes.Full;
         logger.LogInformation("Génération du jeu de données du laboratoire : {Volumes}", volumes);
 
-        await TruncateAllAsync(cancellationToken);
+        // Opération longue et ponctuelle : délai propre au seeding, au lieu des
+        // 30 s par défaut d'une commande Npgsql (dépassées sur un disque lent).
+        var previousTimeout = context.Database.GetCommandTimeout();
+        context.Database.SetCommandTimeout(SeedCommandTimeout);
+        try
+        {
+            await TruncateAllAsync(cancellationToken);
 
-        Randomizer.Seed = new Random(BogusSeed);
+            Randomizer.Seed = new Random(BogusSeed);
 
-        await SeedCategoriesAsync(volumes.Categories, cancellationToken);
-        await SeedSellersAsync(volumes.Sellers, cancellationToken);
-        await SeedProductsAsync(volumes.Products, volumes.Categories, volumes.Sellers, cancellationToken);
-        await SeedReviewsAsync(volumes.Reviews, volumes.Products, cancellationToken);
-        await SeedCustomersAsync(volumes.Customers, cancellationToken);
-        await SeedOrdersAsync(volumes.Orders, volumes.Customers, cancellationToken);
-        await SeedOrderLinesAsync(volumes.OrderLines, volumes.Orders, volumes.Products, cancellationToken);
-        await ComputeOrderTotalsAsync(cancellationToken);
-        await RealignIdentitiesAsync(cancellationToken);
+            await SeedCategoriesAsync(volumes.Categories, cancellationToken);
+            await SeedSellersAsync(volumes.Sellers, cancellationToken);
+            await SeedProductsAsync(volumes.Products, volumes.Categories, volumes.Sellers, cancellationToken);
+            await SeedReviewsAsync(volumes.Reviews, volumes.Products, cancellationToken);
+            await SeedCustomersAsync(volumes.Customers, cancellationToken);
+            await SeedOrdersAsync(volumes.Orders, volumes.Customers, cancellationToken);
+            await SeedOrderLinesAsync(volumes.OrderLines, volumes.Orders, volumes.Products, cancellationToken);
+            await ComputeOrderTotalsAsync(cancellationToken);
+            await RealignIdentitiesAsync(cancellationToken);
+            await RefreshStatisticsAsync(cancellationToken);
+        }
+        finally
+        {
+            context.Database.SetCommandTimeout(previousTimeout);
+        }
 
         logger.LogInformation("Jeu de données du laboratoire généré.");
     }
@@ -109,6 +123,26 @@ public sealed class LabDataSeeder(FtelMarketDbContext context, ILogger<LabDataSe
 
 #pragma warning disable EF1002
         return context.Database.ExecuteSqlRawAsync(string.Join(Environment.NewLine, statements), cancellationToken);
+#pragma warning restore EF1002
+    }
+
+    /// <summary>
+    /// Après un chargement massif : ANALYZE met à jour les statistiques dont se
+    /// sert le planificateur pour choisir ses plans, et VACUUM marque les pages
+    /// « toutes visibles », condition des index-only scans (index couvrants).
+    /// Sans cela, il faut attendre le passage de l'autovacuum.
+    /// </summary>
+    private Task RefreshStatisticsAsync(CancellationToken cancellationToken)
+    {
+        string[] tables =
+        [
+            Table<Category>(), Table<Seller>(), Table<Product>(), Table<Review>(),
+            Table<Customer>(), Table<Order>(), Table<OrderLine>(),
+        ];
+
+        // VACUUM ne peut pas s'exécuter dans une transaction : commande autonome.
+#pragma warning disable EF1002
+        return context.Database.ExecuteSqlRawAsync($"VACUUM (ANALYZE) {string.Join(", ", tables)};", cancellationToken);
 #pragma warning restore EF1002
     }
 
@@ -248,6 +282,10 @@ public sealed class LabDataSeeder(FtelMarketDbContext context, ILogger<LabDataSe
     )
         where T : class
     {
+        config ??= new BulkConfig();
+        // Le COPY a son propre délai : sans lui, il garderait les 30 s par défaut.
+        config.BulkCopyTimeout ??= (int)SeedCommandTimeout.TotalSeconds;
+
         var buffer = new List<T>(BatchSize);
 
         foreach (var item in items)

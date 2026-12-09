@@ -23,6 +23,7 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                 .HasAnnotation("Proxies:LazyLoading", true)
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("FtelMarket.Api.Infrastructure.Entities.Category", b =>
@@ -203,6 +204,8 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                     b.HasIndex("ProductId")
                         .HasDatabaseName("ix_order_lines_product_id");
 
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("ProductId"), new[] { "Quantity" });
+
                     b.ToTable("order_lines", null, t =>
                         {
                             t.HasCheckConstraint("ck_order_lines_quantity_positive", "quantity > 0");
@@ -267,12 +270,36 @@ namespace FtelMarket.Api.Infrastructure.Migrations
                     b.HasIndex("CategoryId")
                         .HasDatabaseName("ix_products_category_id");
 
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_products_created_at");
+
                     b.HasIndex("ExternalId")
                         .IsUnique()
                         .HasDatabaseName("ix_products_external_id");
 
+                    b.HasIndex("Name")
+                        .HasDatabaseName("ix_products_name");
+
+                    b.HasIndex("Price")
+                        .HasDatabaseName("ix_products_price");
+
                     b.HasIndex("SellerId")
                         .HasDatabaseName("ix_products_seller_id");
+
+                    b.HasIndex("Stock")
+                        .HasDatabaseName("ix_products_stock");
+
+                    b.HasIndex(new[] { "Description" }, "ix_products_description_trgm")
+                        .HasDatabaseName("ix_products_description_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "Description" }, "ix_products_description_trgm"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "Description" }, "ix_products_description_trgm"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex(new[] { "Name" }, "ix_products_name_trgm")
+                        .HasDatabaseName("ix_products_name_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "Name" }, "ix_products_name_trgm"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "Name" }, "ix_products_name_trgm"), new[] { "gin_trgm_ops" });
 
                     b.ToTable("products", null, t =>
                         {
@@ -314,6 +341,8 @@ namespace FtelMarket.Api.Infrastructure.Migrations
 
                     b.HasIndex("ProductId")
                         .HasDatabaseName("ix_reviews_product_id");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("ProductId"), new[] { "Rating" });
 
                     b.ToTable("reviews", null, t =>
                         {

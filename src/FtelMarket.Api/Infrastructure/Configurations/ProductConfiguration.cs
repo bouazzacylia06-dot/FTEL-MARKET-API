@@ -38,6 +38,25 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
         // (sans ExternalId) ne sont donc pas concernés.
         builder.HasIndex(product => product.ExternalId).IsUnique();
 
+        // Index du catalogue (TP 3, parties 11 et 12). category_id et seller_id
+        // sont déjà indexés par convention, comme toute clé étrangère.
+        // B-tree : filtres par intervalle de prix et tris « top N » sans trier la table.
+        builder.HasIndex(product => product.Price);
+        builder.HasIndex(product => product.Name);
+        builder.HasIndex(product => product.CreatedAt);
+        builder.HasIndex(product => product.Stock);
+
+        // Trigrammes (extension pg_trgm) : un B-tree ne sert à rien pour
+        // ILIKE '%mot%' (joker en tête) ; un index GIN de trigrammes, si.
+        builder.HasIndex(product => product.Name, "ix_products_name_trgm")
+            .HasDatabaseName("ix_products_name_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+        builder.HasIndex(product => product.Description, "ix_products_description_trgm")
+            .HasDatabaseName("ix_products_description_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+
         // Filet de sécurité en base : la validation de l'API ne doit pas être
         // la seule barrière contre un prix nul ou un stock négatif.
         builder.ToTable(table =>

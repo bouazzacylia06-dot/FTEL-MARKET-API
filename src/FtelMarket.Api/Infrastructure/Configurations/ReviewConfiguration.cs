@@ -26,6 +26,12 @@ public class ReviewConfiguration : IEntityTypeConfiguration<Review>
             .IsRequired()
             .OnDelete(DeleteBehavior.Cascade);
 
+        // Remplace l'index créé par convention sur la clé étrangère : la note est
+        // incluse dans l'index (index couvrant), donc la note moyenne et le
+        // nombre d'avis se calculent sans lire la table (« index-only scan »).
+        builder.HasIndex(review => review.ProductId)
+            .IncludeProperties(review => review.Rating);
+
         builder.ToTable(table => table.HasCheckConstraint("ck_reviews_rating_range", "rating BETWEEN 1 AND 5"));
     }
 }
